@@ -1,0 +1,124 @@
+WITH base AS (
+  SELECT
+    user_pseudo_id,
+
+    (
+      SELECT value.int_value
+      FROM UNNEST(event_params)
+      WHERE key = 'ga_session_id'
+    ) AS session_id,
+
+    TIMESTAMP_MICROS(event_timestamp) AS event_timestamp,
+
+    event_name,
+
+    (
+      SELECT value.string_value
+      FROM UNNEST(event_params)
+      WHERE key = 'page_location'
+    ) AS page_location,
+
+    traffic_source.source AS source,
+    traffic_source.medium AS medium,
+    traffic_source.name AS campaign,
+
+    device.category AS device_category,
+    device.language AS device_language,
+    device.operating_system AS operating_system
+
+  FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+
+  WHERE event_name IN (
+    'session_start',
+    'view_item',
+    'add_to_cart',
+    'begin_checkout',
+    'add_shipping_info',
+    'add_payment_info',
+    'purchase'
+  )
+),
+
+sessions AS (
+  SELECT
+    user_pseudo_id,
+    session_id,
+
+    MIN(
+      IF(event_name = 'session_start', event_timestamp, NULL)
+    ) AS session_start_time,
+
+    SPLIT(
+      MAX(IF(event_name = 'session_start', page_location, NULL)),
+      '?'
+    )[SAFE_OFFSET(0)] AS landing_page,
+
+    ANY_VALUE(source) AS source,
+    ANY_VALUE(medium) AS medium,
+    ANY_VALUE(campaign) AS campaign,
+
+    ANY_VALUE(device_category) AS device_category,
+    ANY_VALUE(device_language) AS device_language,
+    ANY_VALUE(operating_system) AS operating_system,
+
+    MAX(IF(event_name = 'session_start', 1, 0)) AS session_start,
+    MAX(IF(event_name = 'view_item', 1, 0)) AS view_item,
+    MAX(IF(event_name = 'add_to_cart', 1, 0)) AS add_to_cart,
+    MAX(IF(event_name = 'begin_checkout', 1, 0)) AS begin_checkout,
+    MAX(IF(event_name = 'add_shipping_info', 1, 0)) AS add_shipping_info,
+    MAX(IF(event_name = 'add_payment_info', 1, 0)) AS add_payment_info,
+    MAX(IF(event_name = 'purchase', 1, 0)) AS purchase
+
+  FROM base
+
+  WHERE session_id IS NOT NULL
+
+  GROUP BY
+    user_pseudo_id,
+    session_id
+),
+
+funnel AS (
+  SELECT
+    *,
+    [
+      STRUCT(1 AS stage_order, 'Session start' AS stage, session_start AS reached),
+      STRUCT(2, 'View item', view_item),
+      STRUCT(3, 'Add to cart', add_to_cart),
+      STRUCT(4, 'Begin checkout', begin_checkout),
+      STRUCT(5, 'Add shipping info', add_shipping_info),
+      STRUCT(6, 'Add payment info', add_payment_info),
+      STRUCT(7, 'Purchase', purchase)
+    ] AS funnel_steps
+
+  FROM sessions
+
+  WHERE session_start = 1
+)
+
+SELECT
+  CONCAT(
+    user_pseudo_id,
+    '-',
+    CAST(session_id AS STRING)
+  ) AS session_key,
+
+  session_start_time,
+  DATE(session_start_time) AS session_start_date,
+
+  landing_page,
+
+  source,
+  medium,
+  campaign,
+
+  device_category,
+  device_language,
+  operating_system,
+
+  step.stage_order,
+  step.stage,
+  step.reached
+
+FROM funnel,
+UNNEST(funnel_steps) AS step;

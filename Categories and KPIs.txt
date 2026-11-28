@@ -1,0 +1,40 @@
+SELECT
+event_name,
+COUNT(*) AS event_count
+
+FROM 
+`bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+WHERE event_name IN (
+  'session_start',
+  'view_item',
+  'add_to_cart',
+  'begin_checkout',
+  'add_shipping_info',
+  'add_payment_info',
+  'purchase'
+)
+GROUP BY event_name
+ORDER BY event_count DESC
+
+..
+
+SELECT
+COUNTIF(event_name = 'session_start') AS sessions,
+COUNTIF(event_name = 'purchase') AS purchases,
+SUM(ecommerce.purchase_revenue) AS revenue
+FROM
+`bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`;
+
+..
+
+SELECT
+device.category AS device_category,
+COUNTIF(event_name = 'session_start') AS sessions,
+COUNTIF(event_name = 'purchase') AS purchases,
+SUM(ecommerce.purchase_revenue) AS revenue
+FROM
+`bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+GROUP BY device.category
+ORDER BY sessions DESC;
+
+..

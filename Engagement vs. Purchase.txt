@@ -1,0 +1,74 @@
+WITH session_stats AS (
+  SELECT
+    CONCAT(
+      user_pseudo_id,
+      '-',
+      CAST((
+        SELECT value.int_value
+        FROM UNNEST(event_params)
+        WHERE key = 'ga_session_id'
+      ) AS STRING)
+    ) AS session_key,
+
+    MAX(
+      CASE
+        WHEN (
+          SELECT value.string_value
+          FROM UNNEST(event_params)
+          WHERE key = 'session_engaged'
+        ) = '1' THEN 1
+
+        WHEN (
+          SELECT value.int_value
+          FROM UNNEST(event_params)
+          WHERE key = 'session_engaged'
+        ) = 1 THEN 1
+
+        ELSE 0
+      END
+    ) AS session_engaged_flag,
+
+    SUM(
+      COALESCE(
+        (
+          SELECT value.int_value
+          FROM UNNEST(event_params)
+          WHERE key = 'engagement_time_msec'
+        ),
+        0
+      )
+    ) AS total_engagement_time_msec,
+
+    MAX(
+      CASE
+        WHEN event_name = 'purchase' THEN 1
+        ELSE 0
+      END
+    ) AS purchase_flag
+
+  FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+
+  WHERE _TABLE_SUFFIX LIKE '2021%'
+    AND (
+      SELECT value.int_value
+      FROM UNNEST(event_params)
+      WHERE key = 'ga_session_id'
+    ) IS NOT NULL
+
+  GROUP BY session_key
+)
+
+SELECT
+  COUNT(*) AS sessions_analyzed,
+
+  CORR(
+    session_engaged_flag,
+    purchase_flag
+  ) AS corr_session_engaged_vs_purchase,
+
+  CORR(
+    total_engagement_time_msec,
+    purchase_flag
+  ) AS corr_engagement_time_vs_purchase
+
+FROM session_stats;
